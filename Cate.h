@@ -41,26 +41,31 @@ bool is_double_token(const string& s)
 {
     if(s.empty())
         return false;
-    int start=0;
-    if(s[0]=='-')
+    int start = 0;
+    if(s[0] == '-')
     {
-        if(s.size()==1)
+        if(s.size() == 1)
             return false;
-        start=1;
+        start = 1;
     }
-    bool has_dot=false;
-    for(int i=start;i<s.size();i++)
+    bool has_dot = false;
+    bool has_digit = false;
+    for(int i = start; i < s.size(); i++)
     {
-        if(s[i]=='.')
+        if(s[i] == '.')
         {
             if(has_dot)
                 return false;
-            has_dot=true;
+            has_dot = true;
         }
-        else if(s[i]<'0'||s[i]>'9')
+        else if(s[i] >= '0' && s[i] <= '9')
+        {
+            has_digit = true;
+        }
+        else
             return false;
     }
-    return true;
+    return has_digit;
 }
 bool is_uint_token(const string& s)
 {
@@ -192,8 +197,10 @@ void act(string action, istringstream& iss, bool write_log, string full_line)
             istringstream s2=make_stream(tokens);
             long long id1,id2;
             double amount;
-            s2>>id1>>id2>>amount;
-            transfer(id1,id2,amount);
+            if(!(s2 >> id1 >> id2 >> amount))
+                ok = false;
+            else
+                transfer(id1,id2,amount);
         }
     }
     else if(action=="SHOW_DATE")

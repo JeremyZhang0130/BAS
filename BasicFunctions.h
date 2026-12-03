@@ -7,6 +7,7 @@
 #include<fstream>
 #include<algorithm>
 #include<sstream>
+#include<cmath>
 #include "Account.h"
 #include "TimeInterest.h"
 using namespace std;
@@ -15,6 +16,9 @@ int callid=0;
 bool silent_mode=false;
 bool last_op_success=false;
 vector<string> action_log;
+//浮点数误差容忍值：判断余额是否为 0 时用的容差（比最小输出精度 0.01 小很多）
+const double EPS_ZERO=1e-9;
+inline bool is_zero(double x){return fabs(x)<EPS_ZERO;}
 void open(istringstream& iss)
 {
     long long account_number;
@@ -58,7 +62,7 @@ void close(istringstream& iss)
     {
         if(accounts[i].account_number==account_number)
         {
-            if(accounts[i].account_owner==current_user&&accounts[i].account_deposit==0)
+            if(accounts[i].account_owner==current_user&&is_zero(accounts[i].account_deposit))
             {
                 accounts.erase(accounts.begin()+i);
                 cout<<"1"<<endl;
@@ -249,15 +253,19 @@ void withdraw(istringstream& iss)
                 cout<<"0"<<endl;
                 last_op_success=false;
             }
-            else if(accounts[i].account_type=="S"&&accounts[i].account_deposit>=amount)
+            else if(accounts[i].account_type=="S"&&accounts[i].account_deposit+EPS_ZERO>=amount)
             {
                 accounts[i].account_deposit-=amount;
+                if(is_zero(accounts[i].account_deposit))
+                    accounts[i].account_deposit=0;
                 cout<<"1"<<endl;
                 last_op_success=true;
             }
-            else if(accounts[i].account_type=="C"&&accounts[i].account_deposit+accounts[i].account_credit>=amount)
+            else if(accounts[i].account_type=="C"&&accounts[i].account_deposit+accounts[i].account_credit+EPS_ZERO>=amount)
             {
                 accounts[i].account_deposit-=amount;
+                if(is_zero(accounts[i].account_deposit))
+                    accounts[i].account_deposit=0;
                 cout<<"1"<<endl;
                 last_op_success=true;
             }
@@ -288,16 +296,20 @@ void transfer(long long id1,long long id2,double amount)
         last_op_success=false;
         return;
     }
-    if(accounts[i1].account_type=="S"&&accounts[i1].account_deposit>=amount)
+    if(accounts[i1].account_type=="S"&&accounts[i1].account_deposit+EPS_ZERO>=amount)
     {
         accounts[i1].account_deposit-=amount;
+        if(is_zero(accounts[i1].account_deposit))
+            accounts[i1].account_deposit=0;
         accounts[i2].account_deposit+=amount;
         cout<<"1"<<endl;
         last_op_success=true;
     }
-    else if(accounts[i1].account_type=="C"&&accounts[i1].account_deposit+accounts[i1].account_credit>=amount)
+    else if(accounts[i1].account_type=="C"&&accounts[i1].account_deposit+accounts[i1].account_credit+EPS_ZERO>=amount)
     {
         accounts[i1].account_deposit-=amount;
+        if(is_zero(accounts[i1].account_deposit))
+            accounts[i1].account_deposit=0;
         accounts[i2].account_deposit+=amount;
         cout<<"1"<<endl;
         last_op_success=true;
@@ -416,7 +428,7 @@ void resume(istringstream& iss)
     bool format_ok=true;
     while(getline(infile,line))
     {
-        //去掉行尾回车（兼容Windows换行），不改变其余内容
+        //去掉行尾的回车符 \r（Windows 文件换行是 \r\n）
         while(!line.empty()&&(line[line.size()-1]=='\r'||line[line.size()-1]=='\n'))
             line.erase(line.size()-1);
         if(line.empty())
@@ -428,7 +440,7 @@ void resume(istringstream& iss)
         }
         if(noname>=line.size())
         {
-            //非空行却不含任何命令字母：文件格式错误
+            //这一行不是空行却找不到命令字母，说明文件格式不对
             format_ok=false;
             break;
         }

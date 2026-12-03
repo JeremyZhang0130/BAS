@@ -20,7 +20,20 @@ int main() {
     string line;
     while(getline(cin,line))
     {
-        if(line.empty())
+        //去掉行尾的回车符 \r（Windows 文件换行是 \r\n）
+        while(!line.empty()&&(line.back()=='\r'||line.back()=='\n'))
+            line.pop_back();
+        //空行或只含空格的行直接跳过，不输出任何东西
+        bool all_space=true;
+        for(char c:line)
+        {
+            if(!isspace((unsigned char)c))
+            {
+                all_space=false;
+                break;
+            }
+        }
+        if(all_space)
             continue;
         istringstream iss(line);
         string action;

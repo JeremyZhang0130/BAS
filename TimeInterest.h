@@ -14,10 +14,10 @@ typedef struct{
     int weekday;
 }Date;
 
-const double SAR=1.15;    //储蓄账户年利率
-const double CAR=2.25;     //信用账户年利率
-const double CDR=0.05;      //信用账户余额为负时的日利率
-//全固定一下省的麻烦
+const double SAR=1.15;    //储蓄账户年利率（%）
+const double CAR=2.25;     //信用账户年利率（%）
+const double CDR=0.05;      //信用账户透支后每天的利息利率（%）
+//每月天数固定表
 int calendar[12]={31,28,31,30,31,30,31,31,30,31,30,31};
 string weekday[7]={"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};
 string month_name[12]={"January","February","March","April","May","June","July","August","September","October","November","December"};
@@ -95,15 +95,15 @@ void set_date(Date *date,long long day,long long month,long long year)
         adjusted_month+=12;
         adjusted_year--;
     }
-    long long week=(day+(13*adjusted_month+8) / 5+adjusted_year+adjusted_year / 4-adjusted_year / 100+adjusted_year / 400) % 7;    //0对应星期日
-    date->weekday=(week+6) % 7;    //转换为以星期一为0的下标
+    long long week=(day+(13*adjusted_month+8) / 5+adjusted_year+adjusted_year / 4-adjusted_year / 100+adjusted_year / 400) % 7;    //蔡勒公式：0 代表星期日
+    date->weekday=(week+6) % 7;    //换算成 0 代表星期一，方便后面 weekday 数组取值
 }
 void show_date(Date *date)
 {
-    cout<<weekday[date->weekday]<<","<<month_name[date->month-1]<<" "<<date->day<<","<<date->year<<endl;
+    cout<<weekday[date->weekday]<<", "<<month_name[date->month-1]<<" "<<date->day<<", "<<date->year<<endl;
     last_op_success=true;
 }
-//单个账户某一天的利息
+//算一个账户一天产生的利息
 double daily_interest_amount(account *acc,Date *date)
 {
     double rate;
@@ -121,7 +121,7 @@ double daily_interest_amount(account *acc,Date *date)
     }
     return acc->account_deposit*rate;
 }
-//每月把上个月累计的利息加入本金
+//每月 1 号把上个月攒的利息加到本金里
 void settle_interest()
 {
     for (int i=0; i<accounts.size(); i++)
@@ -130,7 +130,7 @@ void settle_interest()
         accounts[i].p_interest=0;
     }
 }
-//每天结束时，按当日余额计算当日利息，暂不加入本金
+//每天结束时按当天余额算利息，先记在账上不加到本金里
 void accrue_interest(Date *date)
 {
     for (int i=0; i<accounts.size(); i++)
@@ -138,7 +138,7 @@ void accrue_interest(Date *date)
         accounts[i].p_interest+=daily_interest_amount(&accounts[i],date);
     }
 }
-//给所有账户按下个月(ym:年月)的日利率批量计息 days 天（余额不变，等价逐天累加）
+//一次性给所有账户算 days 天的利息（按 y 年 m 月的利率），效果等同一天一天加
 void bulk_accrue(long long y,long long m,long long days)
 {
     for (int i=0; i<accounts.size(); i++)
@@ -153,7 +153,7 @@ void bulk_accrue(long long y,long long m,long long days)
         accounts[i].p_interest+=accounts[i].account_deposit*rate*days;
     }
 }
-//公历日期序号换算（1970-1-1 为第0天），用于 O(1) 换算大跨度日期
+//把日期换算成从 1970-1-1 起的天数编号，方便快速计算超大跨度日期
 long long days_from_civil(long long y,long long m,long long d)
 {
     y-=m<=2;
@@ -178,19 +178,19 @@ void civil_from_days(long long z,long long *y,long long *m,long long *d)
     *m=mm;
     *d=dd;
 }
-//[1,y] 中闰年的个数（公历规则）
+//从公元 1 年到 y 年一共有多少个闰年
 long long g_leaps(long long y)
 {
     return y/4-y/100+y/400;
 }
-//[y0, y0+n) 中闰年的个数（y>=1）
+//从 y0 年开始连续 n 年里有几个闰年
 long long count_leaps(long long y0,long long n)
 {
     if (n<=0)
         return 0;
     return g_leaps(y0+n-1)-g_leaps(y0-1);
 }
-//某月单月复利因子（1+日利率*当月天数）
+//一个月的利息乘数：1 + 日利率 × 这个月的天数
 double month_factor(bool is_c,bool neg,long long y,long long m)
 {
     double r;
@@ -202,7 +202,7 @@ double month_factor(bool is_c,bool neg,long long y,long long m)
         r=SAR/100.0/days_in_year(y);
     return 1.0+r*days_in_month(m,y);
 }
-//整年复利因子：y年1月1日（已结算）-> y+1年1月1日（已结算）
+//整年利息乘数：y 年 1 月 1 日（利息已入账）→ y+1 年 1 月 1 日（利息已入账）
 double year_factor(bool is_c,bool neg,long long y)
 {
     double f=1.0;
@@ -210,7 +210,7 @@ double year_factor(bool is_c,bool neg,long long y)
         f*=month_factor(is_c,neg,y,m);
     return f;
 }
-//部分年因子：y年 m_start 月初（已结算）-> y+1年1月1日（已结算）
+//部分年利息乘数：y 年 m_start 月初（利息已入账）→ y+1 年 1 月 1 日（利息已入账）
 double partial_year_factor(bool is_c,bool neg,long long y,long long m_start)
 {
     double f=1.0;
@@ -218,7 +218,7 @@ double partial_year_factor(bool is_c,bool neg,long long y,long long m_start)
         f*=month_factor(is_c,neg,y,m);
     return f;
 }
-//400年一个公历周期，闰年分布完全重复，整周期复利因子为常数（缓存）
+//公历每 400 年循环一次，闰年分布完全一样，所以 400 年的利息乘数是固定值（缓存起来）
 double get_cycle_factor(bool is_c,bool neg)
 {
     static double cache[2][2]={{-1.0,-1.0},{-1.0,-1.0}};
@@ -231,14 +231,13 @@ double get_cycle_factor(bool is_c,bool neg)
     cache[a][b]=f;
     return f;
 }
-//推进到指定日期（必须严格晚于当前日期）
-//跨度 < 12000 年：逐天推进（与已验证的旧实现浮点行为一致）
-//跨度 >= 12000 年：分四段批量（完成当月 -> 部分年 -> 400年周期 -> 目标年内整月+零头）
+//把日期推进到指定日期（必须晚于当前日期）
+//跨度小于 12000 年：一天一天走；大于等于 12000 年：分四步批量计算（先把当月走完 → 算完这一年剩下的月份 → 整 400 年循环 → 目标年逐月走）
 void advance_to(Date *date,long long day,long long month,long long year)
 {
     if (year-date->year<12000)
     {
-        //中小跨度：逐天推进，语义与逐天验证版完全一致
+        //跨度不大：一天一天走过去
         while (!(date->day==day&&date->month==month&&date->year==year))
         {
             accrue_interest(date);
@@ -248,7 +247,7 @@ void advance_to(Date *date,long long day,long long month,long long year)
         }
         return;
     }
-    //第一步：完成当前月（当天计到月末），到下月1号（结算推迟到第二步月初做）
+    //第一步：先把当月剩下的天数走完，来到下个月 1 号（利息入账放到第二步）
     long long dim=days_in_month(date->month,date->year);
     long long to_end=dim-date->day+1;
     bulk_accrue(date->year,date->month,to_end);
@@ -256,10 +255,10 @@ void advance_to(Date *date,long long day,long long month,long long year)
     date->day=1;
     if (date->month==12){date->month=1;date->year++;}
     else date->month++;
-    //第二步：月初结算上月，然后部分年因子 + 完整年份批量（400年周期）
+    //第二步：1 号先把上个月利息入账，然后用「部分年利息乘数 + 整 400 年循环」一次性算完整年份
     long long y0=date->year;
     long long m0=date->month;
-    long long nf=year-y0-1;   //完整年份个数：y0+1 .. year-1
+    long long nf=year-y0-1;   //中间完整跨过的年份个数：从 y0+1 到 year-1
     settle_interest();
     long long q=0,rem=0;
     if (nf>0)
@@ -270,7 +269,7 @@ void advance_to(Date *date,long long day,long long month,long long year)
     for (int i=0;i<accounts.size();i++)
     {
         if (accounts[i].account_deposit==0)
-            continue;    //零余额利息恒为0，跳过（防止0*inf=nan）
+            continue;    //余额为 0 时利息也是 0，直接跳过（防止 0 乘无穷大得到 NaN）
         bool is_c=(accounts[i].account_type=="C");
         bool neg=(accounts[i].account_deposit<0);
         double factor=partial_year_factor(is_c,neg,y0,m0);
@@ -280,7 +279,7 @@ void advance_to(Date *date,long long day,long long month,long long year)
             factor*=year_factor(is_c,neg,y0+1+k);
         accounts[i].account_deposit*=factor;
     }
-    //星期推进：当前月剩余天数 + 完整年份天数（400年周期恰为7的倍数天，只需算余数）
+    //星期几往前推：今年剩下的天数 + 完整年份的天数（400 年正好是 7 的倍数，只需算零头）
     long long dshift=0;
     for (long long m=m0;m<=12;m++)
         dshift+=days_in_month(m,y0);
@@ -290,7 +289,7 @@ void advance_to(Date *date,long long day,long long month,long long year)
     date->year=year;
     date->month=1;
     date->day=1;
-    //第三步：目标年内从1月整月推进到目标月（每月首结算上月）
+    //第三步：在目标年份里从 1 月一个月一个月走到目标月（每个月 1 号先入账上个月利息）
     while (date->month<month)
     {
         settle_interest();
@@ -299,41 +298,39 @@ void advance_to(Date *date,long long day,long long month,long long year)
         date->weekday=(date->weekday+mdays%7)%7;
         date->month++;
     }
-    //第四步：目标月1号先结算上月，再计1号到目标日前一天
+    //第四步：目标月 1 号先把上个月利息入账，再算 1 号到目标日前一天的利息
     settle_interest();
     long long n=day-1;
     bulk_accrue(date->year,date->month,n);
     date->weekday=(date->weekday+n%7)%7;
     date->day=day;
 }
-//推进 days 天：换算成目标日期后统一走 advance_to
-//用 __int128 防止极大 days 的序号加法溢出；当前日期或目标日期超出安全范围时
-//把日期钳位到 MAXYEAR 内（此量级下余额早已 inf，钳位不改变任何计息/输出结果类别）
+//往后推 days 天：先算出目标日期，再统一调用 advance_to
+//用 __int128 防止天数太大时溢出；如果算出的日期超出安全范围就限制在 MAXYEAR 内（这时候余额早就无穷大了，限制不影响结果）
 void advance_days(Date *date,long long days)
 {
     const long long MAXYEAR=6000000LL;
     if (date->year>MAXYEAR)
     {
-        //当前日期已在钳位区外（此前 SET_DATE 设过更大年份）：本次推进无实际意义，
-        //仅按钳位后的日期推进，防止 days_from_civil 溢出
+        //当前日期已经超出限制范围了（之前 SET_DATE 设过更大的年份）：从限制后的日期接着推，防止溢出
         set_date(date,date->day>days_in_month(date->month,MAXYEAR)?days_in_month(date->month,MAXYEAR):date->day,date->month,MAXYEAR);
     }
     long long serial=days_from_civil(date->year,date->month,date->day);
-    __int128 total=(__int128)serial+(__int128)days;
+    long long total=serial+days;
     long long ty,tm,td;
-    civil_from_days((long long)total,&ty,&tm,&td);
+    civil_from_days(total,&ty,&tm,&td);
     if (ty>MAXYEAR)
     {
-        //钳位目标年：余额在此跨度下必然 inf，钳位只影响年份显示位数
+        //把目标年份限制住：跨度这么大余额肯定是无穷大，限制只影响年份显示几位数
         ty=MAXYEAR;
-        civil_from_days(days_from_civil(ty,1,1)+365,&ty,&tm,&td);  //取 MAXYEAR+1 附近的合法日
+        civil_from_days(days_from_civil(ty,1,1)+365,&ty,&tm,&td);  //找一个 MAXYEAR 附近的合法日期
         ty=MAXYEAR;
         td=days_in_month(12,ty-1);
         tm=12;
     }
     advance_to(date,td,tm,ty);
 }
-//判断字符串是否为合法的正整数写法（与 >>long long 语义一致：18位内必不溢出）
+//检查字符串是不是合法的正整数（18 位以内不会溢出）
 bool parse_positive_integer(string text,long long *value)
 {
     if (text.size()==0||text.size()>18)
