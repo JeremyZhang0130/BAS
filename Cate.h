@@ -11,7 +11,7 @@
 #include"Account.h"
 #include"TimeInterest.h"
 using namespace std;
-vector<string> read_all_tokens(istringstream& iss)
+vector<string> read_all_tokens(istringstream &iss)
 {
     vector<string> tokens;
     string tmp;
@@ -19,29 +19,29 @@ vector<string> read_all_tokens(istringstream& iss)
         tokens.push_back(tmp);
     return tokens;
 }
-bool is_int_token(const string& s)
+bool is_int_token(const string &s)
 {
     if(s.empty())
         return false;
-    int start=0;
+    size_t start=0;
     if(s[0]=='-')
     {
         if(s.size()==1)
             return false;
         start=1;
     }
-    for(int i=start;i<s.size();i++)
+    for(size_t i=start;i<s.size();i++)
     {
         if(s[i]<'0'||s[i]>'9')
             return false;
     }
     return true;
 }
-bool is_double_token(const string& s)
+bool is_double_token(const string &s)
 {
     if(s.empty())
         return false;
-    int start = 0;
+    size_t start = 0;
     if(s[0] == '-')
     {
         if(s.size() == 1)
@@ -50,7 +50,7 @@ bool is_double_token(const string& s)
     }
     bool has_dot = false;
     bool has_digit = false;
-    for(int i = start; i < s.size(); i++)
+    for(size_t i = start; i < s.size(); i++)
     {
         if(s[i] == '.')
         {
@@ -58,7 +58,7 @@ bool is_double_token(const string& s)
                 return false;
             has_dot = true;
         }
-        else if(s[i] >= '0' && s[i] <= '9')
+        else if(s[i] >= '0' &&s[i] <= '9')
         {
             has_digit = true;
         }
@@ -67,21 +67,21 @@ bool is_double_token(const string& s)
     }
     return has_digit;
 }
-bool is_uint_token(const string& s)
+bool is_uint_token(const string &s)
 {
     if(s.empty())
         return false;
-    for(int i=0;i<s.size();i++)
+    for(char c:s)
     {
-        if(s[i]<'0'||s[i]>'9')
+        if(c<'0'||c>'9')
             return false;
     }
     return true;
 }
-istringstream make_stream(const vector<string>& tokens)
+istringstream make_stream(const vector<string> &tokens)
 {
     string joined;
-    for(int i=0;i<tokens.size();i++)
+    for(size_t i=0;i<tokens.size();i++)
     {
         if(i>0)
             joined+=" ";
@@ -89,18 +89,14 @@ istringstream make_stream(const vector<string>& tokens)
     }
     return istringstream(joined);
 }
-void act(string action, istringstream& iss, bool write_log, string full_line)
+void act(string action, istringstream &iss, bool write_log, string full_line)
 {
-    streambuf* old_cout = nullptr;
-    ostringstream oss;
-    if(silent_mode)
-    {
-        old_cout = cout.rdbuf(oss.rdbuf());
-    }
     vector<string> tokens=read_all_tokens(iss);
     int n=tokens.size();
     bool should_log = (action=="OPEN"||action=="CLOSE"||action=="MODIFY"||
                        action=="DEPOSIT"||action=="WITHDRAW"||action=="TRANSFER"||
+                       action=="FIXED_DEPOSIT"||action=="FIXED_WITHDRAW"||action=="CONSUME"||action=="SET"||
+                       action=="FREEZE"||action=="UNFREEZE"||
                        action=="ADD_DAY"||action=="SET_DATE"||
                        action=="CREATE_USER"||action=="DELETE_USER"||action=="SWITCH");
     bool ok=true;
@@ -151,6 +147,36 @@ void act(string action, istringstream& iss, bool write_log, string full_line)
             }
         }
     }
+    else if(action=="SET")
+    {
+        if(n!=3||tokens[0]!="FREEDDL"||!is_int_token(tokens[1])||!is_uint_token(tokens[2]))
+            ok=false;
+        else
+        {
+            istringstream s2=make_stream(vector<string>(tokens.begin()+1,tokens.end()));
+            set_free_repayment_day(s2);
+        }
+    }
+    else if(action=="QUERY_FIXED")
+    {
+        if(n!=1||!is_int_token(tokens[0]))
+            ok=false;
+        else
+        {
+            istringstream s2=make_stream(tokens);
+            query_fixed(s2);
+        }
+    }
+    else if(action=="QUERY_CREDIT")
+    {
+        if(n!=1||!is_int_token(tokens[0]))
+            ok=false;
+        else
+        {
+            istringstream s2=make_stream(tokens);
+            query_credit(s2);
+        }
+    }
     else if(action=="QUERY")
     {
         if(n!=1||!is_int_token(tokens[0]))
@@ -167,6 +193,36 @@ void act(string action, istringstream& iss, bool write_log, string full_line)
             ok=false;
         else
             queryall();
+    }
+    else if(action=="FIXED_DEPOSIT")
+    {
+        if(n!=4||!is_int_token(tokens[0])||!is_double_token(tokens[1])||!is_int_token(tokens[2])||!is_double_token(tokens[3]))
+            ok=false;
+        else
+        {
+            istringstream s2=make_stream(tokens);
+            fixed_deposit(s2);
+        }
+    }
+    else if(action=="FIXED_WITHDRAW")
+    {
+        if(n!=3||!is_int_token(tokens[0])||!is_int_token(tokens[1])||!is_double_token(tokens[2]))
+            ok=false;
+        else
+        {
+            istringstream s2=make_stream(tokens);
+            fixed_withdraw(s2);
+        }
+    }
+    else if(action=="CONSUME")
+    {
+        if(n!=2||!is_int_token(tokens[0])||!is_double_token(tokens[1]))
+            ok=false;
+        else
+        {
+            istringstream s2=make_stream(tokens);
+            consume(s2);
+        }
     }
     else if(action=="DEPOSIT")
     {
@@ -201,6 +257,36 @@ void act(string action, istringstream& iss, bool write_log, string full_line)
                 ok = false;
             else
                 transfer(id1,id2,amount);
+        }
+    }
+    else if(action=="FREEZE")
+    {
+        if(n!=1||!is_int_token(tokens[0]))
+            ok=false;
+        else
+        {
+            istringstream s2=make_stream(tokens);
+            freeze(s2);
+        }
+    }
+    else if(action=="UNFREEZE")
+    {
+        if(n!=1||!is_int_token(tokens[0]))
+            ok=false;
+        else
+        {
+            istringstream s2=make_stream(tokens);
+            unfreeze(s2);
+        }
+    }
+    else if(action=="STATUS")
+    {
+        if(n!=1||!is_int_token(tokens[0]))
+            ok=false;
+        else
+        {
+            istringstream s2=make_stream(tokens);
+            account_status(s2);
         }
     }
     else if(action=="SHOW_DATE")
@@ -317,15 +403,7 @@ void act(string action, istringstream& iss, bool write_log, string full_line)
             last_op_success=false;
             if(!silent_mode)
                 cout<<"0"<<endl;
-            if(silent_mode)
-            {
-                cout.rdbuf(old_cout);
-            }
             return;
-        }
-        if(silent_mode)
-        {
-            cout.rdbuf(old_cout);
         }
         return;
     }
@@ -345,15 +423,7 @@ void act(string action, istringstream& iss, bool write_log, string full_line)
             last_op_success=false;
             if(!silent_mode)
                 cout<<"0"<<endl;
-            if(silent_mode)
-            {
-                cout.rdbuf(old_cout);
-            }
             return;
-        }
-        if(silent_mode)
-        {
-            cout.rdbuf(old_cout);
         }
         return;
     }
@@ -366,15 +436,7 @@ void act(string action, istringstream& iss, bool write_log, string full_line)
         last_op_success=false;
         if(!silent_mode)
             cout<<"0"<<endl;
-        if(silent_mode)
-        {
-            cout.rdbuf(old_cout);
-        }
         return;
-    }
-    if(silent_mode)
-    {
-        cout.rdbuf(old_cout);
     }
     if(write_log&&should_log&&last_op_success)
     {

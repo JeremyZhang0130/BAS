@@ -3,6 +3,7 @@
 #include <string>
 #include <iomanip>
 #include <sstream>
+#include <cctype>
 #include"Cate.h"
 #include"Account.h"
 #include"TimeInterest.h"
@@ -20,14 +21,13 @@ int main() {
     string line;
     while(getline(cin,line))
     {
-        //去掉行尾的回车符 \r（Windows 文件换行是 \r\n）
         while(!line.empty()&&(line.back()=='\r'||line.back()=='\n'))
             line.pop_back();
         //空行或只含空格的行直接跳过，不输出任何东西
         bool all_space=true;
         for(char c:line)
         {
-            if(!isspace((unsigned char)c))
+            if(!isspace((unsigned char)c))//这地方是ai给的建议，说用unsigned char保险
             {
                 all_space=false;
                 break;
@@ -35,7 +35,7 @@ int main() {
         }
         if(all_space)
             continue;
-        istringstream iss(line);
+        istringstream iss(line);//这玩意来分离单词还是很好用的，遂大量使用之
         string action;
         iss>>action;
         act(action, iss, true, line);

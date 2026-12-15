@@ -7,6 +7,7 @@
 #include <cmath>
 #include "Account.h"
 using namespace std;
+extern bool silent_mode;
 typedef struct{
     long long day;
     long long month;
@@ -22,6 +23,7 @@ int calendar[12]={31,28,31,30,31,30,31,31,30,31,30,31};
 string weekday[7]={"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};
 string month_name[12]={"January","February","March","April","May","June","July","August","September","October","November","December"};
 extern Date current_date;
+long long days_from_civil(long long y,long long m,long long d);
 bool isLeapYear(long long year) {
     return (year % 4==0 && year % 100!=0)||(year % 400==0);
 }
@@ -100,14 +102,14 @@ void set_date(Date *date,long long day,long long month,long long year)
 }
 void show_date(Date *date)
 {
-    cout<<weekday[date->weekday]<<", "<<month_name[date->month-1]<<" "<<date->day<<", "<<date->year<<endl;
+    if(!silent_mode){cout<<weekday[date->weekday]<<", "<<month_name[date->month-1]<<" "<<date->day<<", "<<date->year<<endl;}
     last_op_success=true;
 }
 //算一个账户一天产生的利息
 double daily_interest_amount(account *acc,Date *date)
 {
     double rate;
-    if (acc->account_type=="C" && acc->account_deposit<0)
+    if (acc->account_type=="C" &&acc->account_deposit<0)
     {
         rate=CDR / 100;
     }
@@ -124,27 +126,129 @@ double daily_interest_amount(account *acc,Date *date)
 //每月 1 号把上个月攒的利息加到本金里
 void settle_interest()
 {
-    for (int i=0; i<accounts.size(); i++)
+    for (size_t i=0; i<accounts.size(); i++)
     {
-        accounts[i].account_deposit+=accounts[i].p_interest;
-        accounts[i].p_interest=0;
+        account &acc=accounts[i];
+        if(acc.account_type=="C"&&acc.detailed_credit)
+        {
+            double debt_total=0;
+            for(size_t j=0;j<acc.credit_debts.size();j++)
+            {
+                acc.credit_debts[j].principal-=acc.credit_debts[j].pending_interest;
+                acc.credit_debts[j].pending_interest=0;
+                debt_total+=acc.credit_debts[j].principal;
+            }
+            acc.account_deposit+=acc.p_interest;
+            acc.p_interest=0;
+            double debt_difference=(acc.account_deposit<0?-acc.account_deposit:0)-debt_total;
+            if(debt_difference>1e-9)
+            {
+                CreditDebtLot debt;
+                debt.id=acc.next_debt_id++;
+                debt.created_day=days_from_civil(current_date.year,current_date.month,current_date.day);
+                debt.due_day=debt.created_day;
+                debt.interest_start_day=debt.created_day;
+                debt.kind="INTEREST";
+                debt.principal=debt_difference;
+                debt.pending_interest=0;
+                acc.credit_debts.push_back(debt);
+            }
+            else if(debt_difference< -1e-9)
+            {
+                double excess=-debt_difference;
+                for(size_t j=acc.credit_debts.size();j>0&&excess>1e-9;)
+                {
+                    j--;
+                    double offset=min(excess,acc.credit_debts[j].principal);
+                    acc.credit_debts[j].principal-=offset;
+                    excess-=offset;
+                }
+                for(size_t j=0;j<acc.credit_debts.size();)
+                {
+                    if(acc.credit_debts[j].principal<=1e-9)
+                        acc.credit_debts.erase(acc.credit_debts.begin()+j);
+                    else
+                        j++;
+                }
+            }
+        }
+        else
+        {
+            acc.account_deposit+=acc.p_interest;
+            acc.p_interest=0;
+        }
+    }
+}
+//定期到期时本息自动转回活期，定期内部采用单利计息
+void mature_fixed_deposits(Date *date)
+{
+    long long today=days_from_civil(date->year,date->month,date->day);
+    for(size_t i=0;i<accounts.size();i++)
+    {
+        account &acc=accounts[i];
+        for(size_t j=0;j<acc.fixed_deposits.size();)
+        {
+            if(acc.fixed_deposits[j].maturity_day<=today)
+            {
+                acc.account_deposit+=acc.fixed_deposits[j].principal+acc.fixed_deposits[j].accrued_interest;
+                acc.fixed_deposits.erase(acc.fixed_deposits.begin()+j);
+            }
+            else
+                j++;
+        }
     }
 }
 //每天结束时按当天余额算利息，先记在账上不加到本金里
 void accrue_interest(Date *date)
 {
-    for (int i=0; i<accounts.size(); i++)
+    long long today=days_from_civil(date->year,date->month,date->day);
+    for (size_t i=0; i<accounts.size(); i++)
     {
-        accounts[i].p_interest+=daily_interest_amount(&accounts[i],date);
+        account &acc=accounts[i];
+        if(acc.account_type=="S")
+        {
+            acc.p_interest+=daily_interest_amount(&acc,date);
+            for(size_t j=0;j<acc.fixed_deposits.size();j++)
+            {
+                FixedDepositLot &lot=acc.fixed_deposits[j];
+                lot.accrued_interest+=lot.principal*lot.annual_rate/100/days_in_year(date->year);
+            }
+        }
+        else if(acc.detailed_credit)
+        {
+            if(acc.account_deposit>0)
+                acc.p_interest+=acc.account_deposit*CAR/100/days_in_year(date->year);
+            for(size_t j=0;j<acc.credit_debts.size();j++)
+            {
+                CreditDebtLot &debt=acc.credit_debts[j];
+                if(today>=debt.interest_start_day)
+                {
+                    double interest=-debt.principal*CDR/100;
+                    debt.pending_interest+=interest;
+                    acc.p_interest+=interest;
+                }
+            }
+        }
+        else
+            acc.p_interest+=daily_interest_amount(&acc,date);
     }
 }
-//一次性给所有账户算 days 天的利息（按 y 年 m 月的利率），效果等同一天一天加
-void bulk_accrue(long long y,long long m,long long days)
+bool has_time_sensitive_state()
 {
-    for (int i=0; i<accounts.size(); i++)
+    for(const account &acc:accounts)
+    {
+        if(!acc.fixed_deposits.empty()||!acc.credit_debts.empty()||(acc.detailed_credit&&(acc.account_deposit<0||acc.p_interest<0)))
+            return true;
+    }
+    return false;
+}
+//一次性给所有账户算 days 天的利息（按 y 年 m 月的利率），效果等同一天一天加
+void bulk_accrue(long long y,long long,long long days)
+{
+    for (size_t i=0; i<accounts.size(); i++)
     {
         double rate;
-        if (accounts[i].account_type=="C" && accounts[i].account_deposit<0)
+        if (accounts[i].account_type=="C" &&accounts[i].account_deposit<0)
             rate=CDR/100;
         else if (accounts[i].account_type=="C")
             rate=CAR/100.0/days_in_year(y);
@@ -157,23 +261,42 @@ void bulk_accrue(long long y,long long m,long long days)
 long long days_from_civil(long long y,long long m,long long d)
 {
     y-=m<=2;
-    long long era=(y>=0?y:y-399)/400;
+    long long era_numerator;
+    if(y>=0)
+        era_numerator=y;
+    else
+        era_numerator=y-399;
+    long long era=era_numerator/400;
     long long yoe=y-era*400;
-    long long doy=(153*(m+(m>2?-3:9))+2)/5+d-1;
+    long long adjusted_month;
+    if(m>2)
+        adjusted_month=m-3;
+    else
+        adjusted_month=m+9;
+    long long doy=(153*adjusted_month+2)/5+d-1;
     long long doe=yoe*365+yoe/4-yoe/100+doy;
     return era*146097+doe-719468;
 }
 void civil_from_days(long long z,long long *y,long long *m,long long *d)
 {
     z+=719468;
-    long long era=(z>=0?z:z-146096)/146097;
+    long long era_numerator;
+    if(z>=0)
+        era_numerator=z;
+    else
+        era_numerator=z-146096;
+    long long era=era_numerator/146097;
     long long doe=z-era*146097;
     long long yoe=(doe-doe/1460+doe/36524-doe/146096)/365;
     long long yy=yoe+era*400;
     long long doy=doe-(365*yoe+yoe/4-yoe/100);
     long long mp=(5*doy+2)/153;
     long long dd=doy-(153*mp+2)/5+1;
-    long long mm=mp+(mp<10?3:-9);
+    long long mm;
+    if(mp<10)
+        mm=mp+3;
+    else
+        mm=mp-9;
     *y=yy+(mm<=2);
     *m=mm;
     *d=dd;
@@ -222,7 +345,15 @@ double partial_year_factor(bool is_c,bool neg,long long y,long long m_start)
 double get_cycle_factor(bool is_c,bool neg)
 {
     static double cache[2][2]={{-1.0,-1.0},{-1.0,-1.0}};
-    int a=is_c?1:0,b=neg?1:0;
+    int a,b;
+    if(is_c)
+        a=1;
+    else
+        a=0;
+    if(neg)
+        b=1;
+    else
+        b=0;
     if (cache[a][b]>=0)
         return cache[a][b];
     double f=1.0;
@@ -235,13 +366,14 @@ double get_cycle_factor(bool is_c,bool neg)
 //跨度小于 12000 年：一天一天走；大于等于 12000 年：分四步批量计算（先把当月走完 → 算完这一年剩下的月份 → 整 400 年循环 → 目标年逐月走）
 void advance_to(Date *date,long long day,long long month,long long year)
 {
-    if (year-date->year<12000)
+    if (year-date->year<12000||has_time_sensitive_state())
     {
-        //跨度不大：一天一天走过去
+        //跨度不大或存在定期/信用账单时：一天一天走，保证到期和免息事件准确发生
         while (!(date->day==day&&date->month==month&&date->year==year))
         {
             accrue_interest(date);
             add_day(date,1);
+            mature_fixed_deposits(date);
             if (date->day==1)
                 settle_interest();
         }
@@ -266,7 +398,7 @@ void advance_to(Date *date,long long day,long long month,long long year)
         q=nf/400;
         rem=nf%400;
     }
-    for (int i=0;i<accounts.size();i++)
+    for (size_t i=0;i<accounts.size();i++)
     {
         if (accounts[i].account_deposit==0)
             continue;    //余额为 0 时利息也是 0，直接跳过（防止 0 乘无穷大得到 NaN）
@@ -313,7 +445,12 @@ void advance_days(Date *date,long long days)
     if (date->year>MAXYEAR)
     {
         //当前日期已经超出限制范围了（之前 SET_DATE 设过更大的年份）：从限制后的日期接着推，防止溢出
-        set_date(date,date->day>days_in_month(date->month,MAXYEAR)?days_in_month(date->month,MAXYEAR):date->day,date->month,MAXYEAR);
+        long long limited_day;
+        if(date->day>days_in_month(date->month,MAXYEAR))
+            limited_day=days_in_month(date->month,MAXYEAR);
+        else
+            limited_day=date->day;
+        set_date(date,limited_day,date->month,MAXYEAR);
     }
     long long serial=days_from_civil(date->year,date->month,date->day);
     long long total=serial+days;
@@ -337,9 +474,9 @@ bool parse_positive_integer(string text,long long *value)
     {
         return false;
     }
-    for (int i=0; i<text.size(); i++)
+    for(char c:text)
     {
-        if (text[i]<'0'||text[i]>'9')
+        if (c<'0'||c>'9')
         {
             return false;
         }
@@ -347,40 +484,40 @@ bool parse_positive_integer(string text,long long *value)
     *value=atoll(text.c_str());
     return *value>0;
 }
-void add_day_command(istringstream& iss)
+void add_day_command(istringstream &iss)
 {
     string text;
     long long days;
     iss>> text;
     if (!parse_positive_integer(text,&days))
     {
-        cout<<"0"<<endl;
+        if(!silent_mode){cout<<"0"<<endl;}
         last_op_success=false;
         return;
     }
     advance_days(&current_date,days);
-    cout<<"1"<<endl;
+    if(!silent_mode){cout<<"1"<<endl;}
     last_op_success=true;
 }
-void set_date_command(istringstream& iss)
+void set_date_command(istringstream &iss)
 {
     string year_text,month_text,day_text;
     long long year,month,day;
     iss>> year_text >> month_text >> day_text;
     if (!parse_positive_integer(year_text,&year)||!parse_positive_integer(month_text,&month)||!parse_positive_integer(day_text,&day))
     {
-        cout<<"0"<<endl;
+        if(!silent_mode){cout<<"0"<<endl;}
         last_op_success=false;
         return;
     }
     if (!is_valid_date(day,month,year)||!is_later_date(day,month,year,&current_date))
     {
-        cout<<"0"<<endl;
+        if(!silent_mode){cout<<"0"<<endl;}
         last_op_success=false;
         return;
     }
     advance_to(&current_date,day,month,year);
-    cout<<"1"<<endl;
+    if(!silent_mode){cout<<"1"<<endl;}
     last_op_success=true;
 }
 #endif

@@ -1,5 +1,5 @@
 #ifndef USERFUNCTIONS_H
-#define USERFUNCTIONS_H
+#define USERFUNCTIONS_H//ai debug时教我的，防止重复定义
 
 #include<iostream>
 #include<string>
@@ -11,57 +11,71 @@
 using namespace std;
 bool user_exists(string user_name)
 {
-    for(int i=0;i<users.size();i++)
+    for(const string &user:users)
     {
-        if(users[i]==user_name)
+        if(user==user_name)
             return true;
     }
     return false;
 }
-void create_user(istringstream& iss)
+void create_user(istringstream &iss)
 {
     string user_name;
     iss>> user_name;
     if(current_user!="admin"||user_exists(user_name))
     {
-        cout<<"0"<<endl;
+        if(!silent_mode)
+        {
+            cout<<"0"<<endl;
+        }
         last_op_success=false;
         return;
     }
-    for(int i=0;i<user_name.size();i++)
+    for(char c:user_name)
     {
-        char c=user_name[i];
         if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')))
         {
-            cout<<"0"<<endl;
+            if(!silent_mode)
+            {
+                cout<<"0"<<endl;
+            }
             last_op_success=false;
             return;
         }
     }
     users.push_back(user_name);
-    cout<<"1"<<endl;
+    if(!silent_mode)
+    {
+        cout<<"1"<<endl;
+    }
     last_op_success=true;
 }
-void delete_user(istringstream& iss)
+void delete_user(istringstream &iss)
 {
     string user_name;
     iss>> user_name;
     if(current_user!="admin"||!user_exists(user_name)||user_name=="admin")
     {
-        cout<<"0"<<endl;
+        if(!silent_mode)
+        {
+            cout<<"0"<<endl;
+        }
         last_op_success=false;
         return;
     }
-    for(int i=0;i<accounts.size();i++)
+    for(const account &acc:accounts)
     {
-        if(accounts[i].account_owner==user_name)
+        if(acc.account_owner==user_name)
         {
-            cout<<"0"<<endl;
+            if(!silent_mode)
+            {
+                cout<<"0"<<endl;
+            }
             last_op_success=false;
             return;
         }
     }
-    for(int i=0;i<users.size();i++)
+    for(size_t i=0;i<users.size();i++)
     {
         if(users[i]==user_name)
         {
@@ -69,33 +83,52 @@ void delete_user(istringstream& iss)
             break;
         }
     }
-    cout<<"1"<<endl;
+    if(!silent_mode)
+    {
+        cout<<"1"<<endl;
+    }
     last_op_success=true;
 }
-void query_user(istringstream& iss)
+void query_user(istringstream &iss)
 {
     string user_name;
     iss>> user_name;
     if(current_user!="admin"||!user_exists(user_name))
     {
-        cout<<"0"<<endl;
+        if(!silent_mode)
+        {
+            cout<<"0"<<endl;
+        }
         last_op_success=false;
         return;
     }
     int cnt=0;
-    for(int i=0;i<accounts.size();i++)
+    for(const account &acc:accounts)
     {
-        if(accounts[i].account_owner!=user_name)
+        if(acc.account_owner!=user_name)
             continue;
-        if(accounts[i].account_type=="S")
-            cout<<accounts[i].account_number<<" "<<"S"<<" "<<accounts[i].account_name<<" "<<accounts[i].account_deposit<<endl;
-        else if(accounts[i].account_type=="C")
-            cout<<accounts[i].account_number<<" "<<"C"<<" "<<accounts[i].account_name<<" "<<accounts[i].account_deposit<<" "<<accounts[i].account_credit<<endl;
+        if(acc.account_type=="S")
+        {
+            if(!silent_mode)
+            {
+                cout<<acc.account_number<<" "<<"S"<<" "<<acc.account_name<<" "<<acc.account_deposit<<endl;
+            }
+        }
+        else if(acc.account_type=="C")
+        {
+            if(!silent_mode)
+            {
+                cout<<acc.account_number<<" "<<"C"<<" "<<acc.account_name<<" "<<acc.account_deposit<<" "<<acc.account_credit<<endl;
+            }
+        }
         cnt++;
     }
     if(cnt==0)
     {
-        cout<<"0"<<endl;
+        if(!silent_mode)
+        {
+            cout<<"0"<<endl;
+        }
         last_op_success=false;
     }
     else
@@ -107,41 +140,56 @@ void query_userlist()
 {
     if(current_user!="admin"||users.size()==0)
     {
-        cout<<"0"<<endl;
+        if(!silent_mode)
+        {
+            cout<<"0"<<endl;
+        }
         last_op_success=false;
         return;
     }
     vector<string> sorted_users=users;
     sort(sorted_users.begin(),sorted_users.end());
-    for(int i=0;i<sorted_users.size();i++)
+    for(const string &user:sorted_users)
     {
         int cnt=0;
-        for(int j=0;j<accounts.size();j++)
+        for(const account &acc:accounts)
         {
-            if(accounts[j].account_owner==sorted_users[i])
+            if(acc.account_owner==user)
                 cnt++;
         }
-        cout<<"USER "<<sorted_users[i]<<" "<<cnt<<endl;
+        if(!silent_mode)
+        {
+            cout<<"USER "<<user<<" "<<cnt<<endl;
+        }
     }
     last_op_success=true;
 }
-void switch_user(istringstream& iss)
+void switch_user(istringstream &iss)
 {
     string user_name;
     iss>> user_name;
     if(!user_exists(user_name))
     {
-        cout<<"0"<<endl;
+        if(!silent_mode)
+        {
+            cout<<"0"<<endl;
+        }
         last_op_success=false;
         return;
     }
     current_user=user_name;
-    cout<<"1"<<endl;
+    if(!silent_mode)
+    {
+        cout<<"1"<<endl;
+    }
     last_op_success=true;
 }
 void whoami()
 {
-    cout<<current_user<<endl;
+    if(!silent_mode)
+    {
+        cout<<current_user<<endl;
+    }
     last_op_success=true;
 }
 #endif
